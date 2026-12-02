@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "generator": "gost_report",
+  "generator_version": "",
+  "profile": "MIREA_PROFILE",
+  "generated_at": "2026-12-02T19:46:54Z",
+  "docx": "/Users/vlad.valekzhanin/github/vladcheck/MIREA/5C/devops/docs/ИД КР №3.docx",
+  "validator_version": 2,
+  "checks": {
+    "title_geometry": "pass",
+    "gost": "pass"
+  }
+}
