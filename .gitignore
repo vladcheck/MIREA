@@ -49,8 +49,8 @@ coverage/
 .hidden/
 
 # Session-local agent artifacts
-.omp/*
-!.omp/mcp.json
+**/.omp/*
+!/.omp/mcp.json
 .omo
 .cursor
 
