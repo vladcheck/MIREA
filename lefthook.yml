@@ -40,3 +40,9 @@
 #
 #     - script: "hello.go"
 #       runner: go run
+
+pre-commit:
+  commands:
+    gost-receipts:
+      glob: "*.docx"
+      run: python3 "$HOME/github/agentic/daniilddd-skills/gost-report/scripts/check_receipts.py" {staged_files}
