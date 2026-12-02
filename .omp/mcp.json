@@ -1,0 +1,36 @@
+{
+  "$schema": "https://raw.githubusercontent.com/can1357/oh-my-pi/main/packages/coding-agent/src/config/mcp-schema.json",
+  "mcpServers": {
+    "kicad": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["/Users/vlad.valekzhanin/KiCAD-MCP-Server/dist/index.js"],
+      "timeout": 30000,
+      "env": {
+        "NODE_ENV": "production",
+        "LOG_LEVEL": "info",
+        "KICAD_AUTO_LAUNCH": "false",
+        "KICAD_MCP_DEV": "0",
+        "KICAD_BACKEND": "auto",
+        "KICAD_PYTHON": "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3",
+        "PYTHONPATH": "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/lib/python3.9/site-packages"
+      }
+    },
+    "kicad-copilot": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "kicad-copilot-mcp"],
+      "timeout": 120000
+    },
+    "figma": {
+      "type": "http",
+      "url": "https://mcp.figma.com/mcp"
+    },
+    "mirea": {
+      "type": "stdio",
+      "command": "uv",
+      "args": ["run", "--project", "/Users/vlad.valekzhanin/github/vladcheck/mirea-mcp", "mirea-mcp"],
+      "timeout": 30000
+    }
+  }
+}
