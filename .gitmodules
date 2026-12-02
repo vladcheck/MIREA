@@ -1,0 +1,3 @@
+[submodule "5C/devops/devops-course-2026"]
+	path = 5C/devops/devops-course-2026
+	url = git@github.com:vladcheck/devops-course-2026.git
