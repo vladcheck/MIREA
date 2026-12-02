@@ -3,7 +3,7 @@
   "generator": "gost_report",
   "generator_version": "",
   "profile": "MIREA_PROFILE",
-  "generated_at": "2026-12-02T15:21:10Z",
+  "generated_at": "2026-12-02T15:26:53Z",
   "docx": "/Users/vlad.valekzhanin/github/vladcheck/MIREA/5C/devops/docs/ИД ПР №10.docx",
   "checks": {
     "title_geometry": "pass",
