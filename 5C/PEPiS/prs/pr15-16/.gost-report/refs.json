@@ -1,63 +1,60 @@
 [
   {
-    "key": "tz",
-    "type": "book",
-    "authors": ["Клёсов Д.Н."],
-    "title": "Лабораторная работа № 8. Исследование широтно-импульсной модуляции, реализованной микроконтроллером МК-52",
-    "publisher": "МИРЭА, Российский технологический университет, Институт перспективных технологий и индустриального программирования",
-    "year": 2025,
-    "note": "методические указания к практическому занятию 15-16: режимы таймера Т/С2 МК-52, расчёт регистров RCAP2H/RCAP2L, формулы периода и скважности, варианты задания (таблица 19), контрольные вопросы"
-  },
-  {
-    "key": "sdccman",
-    "type": "web",
-    "authors": ["SDCC Team"],
-    "title": "SDCC User Manual: MCS-51 compiler, header 8052.h, interrupt pragmas",
-    "edition": "SDCC 4.4.0",
-    "year": 2024,
-    "url": "https://sdcc.sourceforge.net/doc/sdccman.pdf",
-    "accessed": "13.11.2026",
-    "note": "сборка прошивки МК-52 (8052) компилятором SDCC: заголовочный файл 8052.h с объявлениями __sfr/__sbit, атрибуты __interrupt(5) и __using(2) обработчика прерывания таймера 2"
-  },
-  {
-    "key": "at89c52",
+    "key": "rm0008",
     "type": "standard",
-    "authors": ["Microchip Technology"],
-    "title": "AT89C52 8-bit Microcontroller with 8K Bytes Flash: datasheet",
-    "publisher": "Microchip Technology",
-    "year": 2020,
-    "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/doc0313.pdf",
-    "accessed": "13.11.2026",
-    "note": "назначение выводов 8052-совместимого МК (P1.0/T2, XTAL1/XTAL2, RST, EA), состав таймера Т/С2 и регистров T2CON, RCAP2H, RCAP2L, вектор прерывания 002Bh"
+    "authors": ["STMicroelectronics"],
+    "title": "Reference manual RM0008: STM32F101xx, STM32F102xx, STM32F103xx, STM32F105xx and STM32F107xx advanced Arm-based 32-bit MCUs",
+    "edition": "Rev. 21",
+    "publisher": "STMicroelectronics",
+    "year": 2021,
+    "pages": 1136,
+    "url": "https://www.st.com/resource/en/reference_manual/rm0008-stm32f101xx-stm32f102xx-stm32f103xx-stm32f105xx-and-stm32f107xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+    "accessed": "04.12.2026",
+    "note": "описание периферии STM32F1: регистры GPIO (CRL), таймера TIM2 (PSC, ARR, CCR2, CCMR1, CCER, CR1, EGR), режимы ШИМ, предзагрузка и событие обновления"
+  },
+  {
+    "key": "ds5319",
+    "type": "standard",
+    "authors": ["STMicroelectronics"],
+    "title": "Datasheet DS5319: STM32F103x8, STM32F103xB medium-density performance line Arm-based 32-bit MCU with 64 or 128 KB Flash, USB, CAN, 7 timers, 2 ADCs, 9 communication interfaces",
+    "edition": "Rev. 20",
+    "publisher": "STMicroelectronics",
+    "year": 2025,
+    "pages": 115,
+    "url": "https://www.st.com/resource/en/datasheet/stm32f103c8.pdf",
+    "accessed": "04.12.2026",
+    "note": "назначение вывода PA1 (TIM2_CH2) микроконтроллера STM32F103C8, питание 3,3 В, уровни GPIO"
+  },
+  {
+    "key": "an4776",
+    "type": "standard",
+    "authors": ["STMicroelectronics"],
+    "title": "AN4776 Application note: General-purpose timer cookbook for STM32 microcontrollers",
+    "edition": "Rev. 5",
+    "publisher": "STMicroelectronics",
+    "year": 2023,
+    "url": "https://www.st.com/resource/en/application_note/an4776-generalpurpose-timer-cookbook-for-stm32-microcontrollers-stmicroelectronics.pdf",
+    "accessed": "04.12.2026",
+    "note": "принципы построения ШИМ на таймерах STM32: счёт до TOP, регистр сравнения, режимы PWM, предзагрузка ARR/CCR и события обновления"
+  },
+  {
+    "key": "platformio_ststm32",
+    "type": "web",
+    "authors": ["PlatformIO"],
+    "title": "ST STM32 platform",
+    "year": 2026,
+    "url": "https://docs.platformio.org/en/latest/platforms/ststm32.html",
+    "accessed": "04.12.2026",
+    "note": "сборка прошивки для STM32F103 в PlatformIO (platform = ststm32, framework = cmsis)"
   },
   {
     "key": "proteus_instruments",
     "type": "web",
     "authors": ["Labcenter Electronics"],
-    "title": "Virtual Instruments (Proteus): осциллограф и логический анализатор",
+    "title": "Virtual Instruments (Proteus): Oscilloscope и Logic Analyser",
     "year": 2026,
     "url": "https://www.labcenter.com/instruments",
-    "accessed": "13.11.2026",
-    "note": "описание виртуальных приборов Proteus (осциллограф, логический анализатор) для наблюдения сигнала ШИМ на выводе P1.0 при моделировании схемы с МК-52"
-  },
-  {
-    "key": "platformio_mcs51",
-    "type": "web",
-    "authors": ["PlatformIO"],
-    "title": "PlatformIO: Intel MCS-51 (8051) platform",
-    "year": 2026,
-    "url": "https://docs.platformio.org/en/latest/platforms/intel_mcs51.html",
-    "accessed": "13.11.2026",
-    "note": "сборка прошивок для Generic 8052 платформой intel_mcs51 (toolchain-sdcc), получение файлов firmware.hex для поля Program File модели МК"
-  },
-  {
-    "key": "mcs51_guide",
-    "type": "web",
-    "authors": ["Hristov S."],
-    "title": "8051 Tutorial: Timer 2 (8052), auto-reload and capture modes",
-    "year": 2022,
-    "url": "https://www.8051projects.net/wiki/Timer2_Autoreload",
-    "accessed": "13.11.2026",
-    "note": "режим автоперезагрузки таймера 2 (CP/RL2 = 0), период счёта (65536 - RCAP2) машинных циклов, флаг TF2 и вектор прерывания"
+    "accessed": "04.12.2026",
+    "note": "виртуальные приборы Proteus 8.17: измерение периода, длительности импульса и частоты ШИМ по осциллографу и логическому анализатору"
   }
 ]

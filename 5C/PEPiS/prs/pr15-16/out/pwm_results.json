@@ -1,54 +1,82 @@
 {
-  "results": [
+  "platform": "STM32F103C8",
+  "timer": "TIM2",
+  "channel": "CH2",
+  "pin": "PA1",
+  "params": {
+    "tim2clk_hz": 8000000,
+    "psc": 7,
+    "fcnt_hz": 1000000,
+    "tick_us": 1,
+    "variant": 4
+  },
+  "general": [
     {
-      "name": "example",
-      "title": "Учебный пример",
-      "fosc_hz": 11059200,
-      "rcap2h": "0x00",
-      "rcap2l": "0x00",
-      "tmp_cnt": 4000,
-      "expected": {
-        "reload_dec": 0,
-        "reload_hex": "0x0000",
-        "span_mc": 65536,
-        "period_s": 0.07111111111111111,
-        "high_s": 0.004340277777777778,
-        "duty_pct": 6.103515625
-      },
-      "measured": {
-        "period_mc": 65536.0,
-        "period_s": 0.07111111111111111,
-        "high_mc": 4002.0,
-        "high_s": 0.004342447916666666,
-        "duty_pct": 6.1065673828125
-      },
-      "period_deviation_pct": 0.0,
-      "duty_deviation_pct": 0.05
+      "d_set_percent": 25,
+      "top": 999,
+      "compare": 250,
+      "t_us": 1000,
+      "t_on_us": 250,
+      "f_meas_hz": 1000.0,
+      "d_meas_percent": 25.0,
+      "match": true
     },
     {
-      "name": "variant4",
-      "title": "Индивидуальный вариант 4",
-      "fosc_hz": 13000000,
-      "rcap2h": "0x02",
-      "rcap2l": "0x18",
-      "tmp_cnt": 48750,
-      "expected": {
-        "reload_dec": 536,
-        "reload_hex": "0x0218",
-        "span_mc": 65000,
-        "period_s": 0.060000000000000005,
-        "high_s": 0.045000000000000005,
-        "duty_pct": 75.0
-      },
-      "measured": {
-        "period_mc": 65000.0,
-        "period_s": 0.060000000000000005,
-        "high_mc": 48752.0,
-        "high_s": 0.045001846153846156,
-        "duty_pct": 75.00307692307693
-      },
-      "period_deviation_pct": 0.0,
-      "duty_deviation_pct": 0.004102564102576404
+      "d_set_percent": 50,
+      "top": 999,
+      "compare": 500,
+      "t_us": 1000,
+      "t_on_us": 500,
+      "f_meas_hz": 1000.0,
+      "d_meas_percent": 50.0,
+      "match": true
+    },
+    {
+      "d_set_percent": 75,
+      "top": 999,
+      "compare": 750,
+      "t_us": 1000,
+      "t_on_us": 750,
+      "f_meas_hz": 1000.0,
+      "d_meas_percent": 75.0,
+      "match": true
     }
-  ]
+  ],
+  "variant4": [
+    {
+      "mode": "D1",
+      "f_set_hz": 250,
+      "d_set_percent": 25,
+      "top": 3999,
+      "compare": 1000,
+      "d_calc_percent": 25.0,
+      "t_us": 4000,
+      "t_on_us": 1000,
+      "f_meas_hz": 250.0,
+      "d_meas_percent": 25.0,
+      "f_err_percent": 0.0,
+      "d_err_pp": 0.0
+    },
+    {
+      "mode": "D2",
+      "f_set_hz": 250,
+      "d_set_percent": 75,
+      "top": 3999,
+      "compare": 3000,
+      "d_calc_percent": 75.0,
+      "t_us": 4000,
+      "t_on_us": 3000,
+      "f_meas_hz": 250.0,
+      "d_meas_percent": 75.0,
+      "f_err_percent": 0.0,
+      "d_err_pp": 0.0
+    }
+  ],
+  "diagnostic": {
+    "top": 3999,
+    "compare": 3000,
+    "d2_edges_before": 3,
+    "d2_edges_broken": 0,
+    "d2_edges_after_fix": 3
+  }
 }

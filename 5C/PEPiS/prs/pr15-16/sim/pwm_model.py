@@ -1,289 +1,283 @@
 # -*- coding: utf-8 -*-
-"""Реестровая модель ШИМ на таймере Т/С2 микроконтроллера МК-52
-(8052-совместимый, Intel MCS-51), практическая работа 15-16.
+"""Бит-в-бит модель аппаратного ШИМ STM32F103C8 (TIM2 CH2, вывод PA1)
+для практической работы № 15-16 (учебная работа № 8, вариант 4).
 
-Модель исполняет ту же последовательность действий, что и программы
-src/main_example.c и src/main_variant4.c, на уровне машинных циклов:
-
-  - таймер 2 работает в режиме 16-разрядного автоперезагрузки
-    (CP/RL2 = 0, C/T2 = 0), период переполнения равен
-    (65536 - RCAP2H:RCAP2L) машинных циклов, один машинный цикл
-    равен 12 периодам кварца (формула (3) методички);
-  - при переполнении устанавливается TF2 и вызывается обработчик
-    прерывания (вектор 002Bh, разрешение IE.5 = ET2 и EA);
-  - обработчик повторяет тело t2_isr(): сброс TF2, загрузка cnt из
-    tmpCnt, фронт P1.0 = 1, программная задержка tmpCnt машинных
-    циклов, спад P1.0 = 0. Скорость задержки соответствует формуле
-    (4) методички: Q = tmpCnt/(65536 - R) (один отсчёт cnt за один
-    машинный цикл). Команды обработчика до цикла и после него
-    моделируются честно (2 + 1 + 1 машинных цикла), поэтому
-    измеренная скважность чуть отличается от расчётной.
-
-Модель накапливает фронты на выводе P1.0, измеряет период следования
-импульсов и длительность высокого уровня, сравнивает их с расчётными
-значениями по формулам (3) и (4) и сохраняет результаты в JSON и CSV.
-
-Запуск:  python sim/pwm_model.py        (из каталога pr15-16)
-Тесты:  python -m pytest sim/test_pwm.py
+Proteus недоступен на данной macOS-среде, поэтому поведение прошивки
+воспроизводится регистровой моделью уровня битов: счётчик TIM2 по 1 мкс,
+PWM mode 1 (выход активен, пока CNT < CCR2), предзагрузка ARR/CCR2 с
+событием обновления UG и режим физического вывода PA1 (альтернативный
+push-pull даёт импульсы, вход — «нет фронтов»). Модель повторяет
+семантику RM0008, использованную в листинге 9.23 методички.
 """
 
-import csv
-import json
-from pathlib import Path
+# ---------------------------------------------------------------------------
+# Тактирование и платформа
+# ---------------------------------------------------------------------------
+TIM2CLK_HZ = 8_000_000   # TIM2CLK = HSI 8 МГц, APB1 без делителя
+PSC = 7                  # предделитель TIM2
+FCNT_HZ = TIM2CLK_HZ // (PSC + 1)  # 1 МГц: 1 отсчёт = 1 мкс
+TICK_US = 1_000_000 // FCNT_HZ     # 1 мкс на отсчёт
+
+# Параметры варианта 4 (таблица 9.49 методички)
+VARIANT_NUMBER = 4
+V_FPWM_HZ = 250
+V_D1_PERCENT = 25
+V_D2_PERCENT = 75
+
+# Общая часть (п. 7 методички)
+G_FPWM_HZ = 1000
+G_DUTY_PERCENTS = (25, 50, 75)
+
 
 # ---------------------------------------------------------------------------
-# Константы: конфигурации учебного примера и варианта 4 (таблица 19 методички)
+# Расчёт регистров (п. 3 методички)
 # ---------------------------------------------------------------------------
+def calc_registers(f_pwm_hz, duty_percent):
+    """NPER, TOP (ARR), COMPARE (CCR2) и реализуемое заполнение.
 
-EXAMPLE = {
-    "name": "example",
-    "title": "Учебный пример",
-    "fosc_hz": 11_059_200,   # кварц учебного примера
-    "rcap2h": 0x00,          # R = 0x0000
-    "rcap2l": 0x00,
-    "tmp_cnt": 4000,         # скважность по формуле (4)
-}
-
-VARIANT4 = {
-    "name": "variant4",
-    "title": "Индивидуальный вариант 4",
-    "fosc_hz": 13_000_000,   # кварц варианта 4
-    "rcap2h": 0x02,          # R = 0x0218 = 536
-    "rcap2l": 0x18,
-    "tmp_cnt": 48750,        # Q*(65536 - R) = 0,75*65 000
-}
-
-MC_PER_CLOCK = 12          # один машинный цикл МК-51/52
-MAX_TICKS = 500_000_000    # защита от зацикливания
-
-# Биты регистра T2CON
-T2CON_CP_RL2 = 0x01
-T2CON_C_T2 = 0x02
-T2CON_EXEN2 = 0x04
-T2CON_TR2 = 0x08
-T2CON_TF2 = 0x80
-
-IE_ET2 = 0x20   # IE.5
-IE_EA = 0x80    # IE.7
+    Возвращает словарь с целочисленными значениями регистров и
+    расчётным заполнением Dрасч; формула округления COMPARE повторяет
+    листинг 9.23: (counts * percent + 50) / 100.
+    """
+    if f_pwm_hz <= 0:
+        raise ValueError("fPWM must be positive")
+    counts = 1_000_000 // f_pwm_hz          # NPER = fCNT / fPWM
+    top = counts - 1                        # TOP = NPER - 1
+    compare = (counts * duty_percent + 50) // 100  # к ближайшему целому
+    return {
+        "nper": counts,
+        "top": top,
+        "compare": compare,
+        "d_calc_percent": compare / counts * 100.0,
+    }
 
 
-def machine_cycle_hz(fosc_hz):
-    """Частота машинного цикла C = Fosc/12 (формула (3) методички)."""
-    return fosc_hz / MC_PER_CLOCK
+# ---------------------------------------------------------------------------
+# Регистровая модель таймера с предзагрузкой (ARPE/OC2PE) и UG
+# ---------------------------------------------------------------------------
+class Tim2Pwm:
+    """TIM2 в PWM mode 1: счёт 0..ARR, выход активен при CNT < CCR2.
 
+    Предзагрузка повторяет RM0008: запись ARR/CCR2 при ARPE=1/OC2PE=1
+    попадает в preload-регистры и переносится в теневые (действующие)
+    только в момент события обновления (переполнение или программный
+    UG). Это позволяет моделировать переход D1 -> D2 «на лету».
+    """
 
-def calc_reload(fosc_hz, period_s):
-    """Величина перезагрузки R по формуле (3): R = 65536 - C*T."""
-    r = 65536 - machine_cycle_hz(fosc_hz) * period_s
-    return int(round(r))
-
-
-class MCU52:
-    """МК-52: таймер 2 в режиме автоперезагрузки, порт P1.0, прерывания."""
-
-    def __init__(self, fosc_hz, rcap2h, rcap2l, tmp_cnt):
-        self.clock_hz = fosc_hz
-        self.mc_hz = machine_cycle_hz(fosc_hz)
-        self.t2con = 0
-        self.th2 = rcap2h
-        self.tl2 = rcap2l
-        self.rcap2h = rcap2h
-        self.rcap2l = rcap2l
-        self.ie = 0
-        self.p1 = 0
-        self.tmp_cnt = tmp_cnt
+    def __init__(self, top, compare):
+        self.psc = PSC
+        self.top = top
+        self.compare = compare
+        self.preload_arr = top
+        self.preload_ccr = compare
+        self.arpe = True
+        self.oc2pe = True
+        self.pending_arr = None
+        self.pending_ccr = None
         self.cnt = 0
-        self.time_mc = 0          # модельное время, машинные циклы
-        self.edges = []           # (t_mc, уровень P1.0) на каждый фронт
-        self.isr_ticks_left = 0   # оставшиеся машинные циклы обработчика
-        self.isr_stage = None     # этап исполнения обработчика
-        self.overflows = 0
 
-    # --- порт P1 ------------------------------------------------------
-    def _set_p1_0(self, level):
-        new = (self.p1 | 0x01) if level else (self.p1 & ~0x01)
-        if new != self.p1:
-            self.p1 = new
-            self.edges.append((self.time_mc, level))
+    def write_duty(self, compare):
+        """Запись нового COMPARE (попадает в preload при OC2PE=1)."""
+        if self.oc2pe:
+            self.pending_ccr = compare
+        else:
+            self.compare = compare
 
-    # --- прерывания ----------------------------------------------------
-    def _irq_pending(self):
-        return (self.ie & IE_EA) and (self.ie & IE_ET2) and \
-            (self.t2con & T2CON_TF2)
+    def write_arr(self, top):
+        """Запись нового TOP (попадает в preload при ARPE=1)."""
+        if self.arpe:
+            self.pending_arr = top
+        else:
+            self.top = top
 
-    # --- обработчик прерывания t2_isr (тело из main_*.c) ---------------
-    def _isr_step(self):
-        """Один машинный цикл обработчика. Этапы повторяют t2_isr()."""
-        if self.isr_stage == "tf2":
-            self.t2con &= ~T2CON_TF2          # TF2 = 0
-            self.cnt = self.tmp_cnt           # cnt = tmpCnt
-            self.isr_stage = "front"
-        elif self.isr_stage == "front":
-            self._set_p1_0(1)                 # P1_0 = 1 (2 маш. цикла)
-            self.isr_ticks_left = 1
-            self.isr_stage = "front2"
-        elif self.isr_stage == "front2":
-            self.isr_stage = "delay"
-        elif self.isr_stage == "delay":
-            if self.cnt != 0:
-                self.cnt -= 1                 # while (cnt != 0) cnt--;
-            if self.cnt == 0:
-                self.isr_stage = "fall"
-        elif self.isr_stage == "fall":
-            self._set_p1_0(0)                 # P1_0 = 0 (2 маш. цикла)
-            self.isr_ticks_left = 1
-            self.isr_stage = "fall2"
-        elif self.isr_stage == "fall2":
-            self.isr_stage = None
+    def update_event(self):
+        """Событие обновления: перенос preload в теневые регистры."""
+        if self.pending_arr is not None:
+            self.top = self.pending_arr
+            self.pending_arr = None
+        if self.pending_ccr is not None:
+            self.compare = self.pending_ccr
+            self.pending_ccr = None
+        self.cnt = 0
 
-    # --- таймер 2 ------------------------------------------------------
-    def _timer2_step(self):
-        """Один машинный цикл счётчика таймера 2 (TR2 = 1)."""
-        if not (self.t2con & T2CON_TR2):
-            return
-        value = (self.th2 << 8) | self.tl2
-        value = (value + 1) & 0xFFFF
-        if value == 0:
-            # переполнение: автоперезагрузка из RCAP2 (CP/RL2 = 0)
-            value = (self.rcap2h << 8) | self.rcap2l
-            self.t2con |= T2CON_TF2
-            self.overflows += 1
-        self.th2 = (value >> 8) & 0xFF
-        self.tl2 = value & 0xFF
+    def ug(self):
+        """Программное событие обновления TIM2->EGR.UG (как в прошивке)."""
+        self.update_event()
 
-    # --- шаг модели ----------------------------------------------------
-    def step(self):
-        # Таймер 2 считает аппаратно и не останавливается на время
-        # исполнения обработчика: следующее переполнение наступает
-        # ровно через (65536 - RCAP2) машинных циклов после предыдущего,
-        # поэтому период ШИМ не зависит от длительности t2_isr().
-        self._timer2_step()
-        if self.isr_stage is not None:
-            self._isr_step()
-        elif self._irq_pending():
-            self.isr_stage = "tf2"  # векторирование прерывания
-        self.time_mc += 1
-        if self.time_mc > MAX_TICKS:
-            raise RuntimeError("превышен лимит тактов модели")
+    def level_at(self, cnt, top=None, compare=None):
+        """Уровень выхода CH2 (PWM mode 1, активный уровень высокий)."""
+        top = self.top if top is None else top
+        compare = self.compare if compare is None else compare
+        return 1 if cnt < compare else 0
 
-    # --- программная инициализация, как в main() -----------------------
-    def init_from_main(self):
-        """Повторяет инициализацию из main_example.c / main_variant4.c."""
-        self._set_p1_0(0)
-        self.th2 = self.rcap2h
-        self.tl2 = self.rcap2l
-        self.t2con &= ~(T2CON_CP_RL2 | T2CON_C_T2 | T2CON_EXEN2)
-        self.ie |= IE_ET2 | IE_EA
-        self.t2con |= T2CON_TR2
+    def tick(self):
+        """Один отсчёт fCNT: возвращает уровень выхода на этом отсчёте."""
+        level = self.level_at(self.cnt)
+        self.cnt += 1
+        if self.cnt > self.top:
+            self.update_event()
+        return level
 
 
-def run_until_edges(mcu, n_edges):
-    """Прогнать модель, пока на P1.0 не наберётся n_edges фронтов."""
-    target = len(mcu.edges) + n_edges
-    while len(mcu.edges) < target:
-        mcu.step()
+# ---------------------------------------------------------------------------
+# Измерение по временной диаграмме (аналог Logic Analyzer)
+# ---------------------------------------------------------------------------
+def run_waveform(top, compare, periods=3):
+    """Модельная временная диаграмма: periods полных периодов.
+
+    Возвращает (samples, edges): samples — уровни по 1 мкс,
+    edges — отсчёты фронтов 0->1.
+    """
+    timer = Tim2Pwm(top, compare)
+    timer.ug()
+    total = (top + 1) * periods
+    samples = [timer.tick() for _ in range(total)]
+    edges = [0] if samples and samples[0] == 1 else []
+    edges += [i for i in range(1, len(samples))
+              if samples[i - 1] == 0 and samples[i] == 1]
+    return samples, edges
 
 
-def measure(mcu, n_rising=8):
-    """Измерить период (по передним фронтам) и скважность."""
-    rising = [t for t, lvl in mcu.edges if lvl == 1]
-    falling = [t for t, lvl in mcu.edges if lvl == 0]
-    if len(rising) < n_rising + 1 or len(falling) < n_rising:
-        raise RuntimeError("недостаточно фронтов для измерения")
-    periods = [rising[i + 1] - rising[i] for i in range(n_rising)]
-    highs = [falling[i] - rising[i] for i in range(n_rising)]
-    period_mc = sum(periods) / len(periods)
-    high_mc = sum(highs) / len(highs)
+def measure(top, compare, periods=3):
+    """T, tвкл, fизм и Dизм по модельной диаграмме, как в таблицах 9.46/9.47.
+
+    Tизм — расстояние между соседними передними фронтами, tвкл.изм —
+    длительность активного состояния, fизм = 1/T, Dизм = tвкл/T.
+    """
+    samples, edges = run_waveform(top, compare, periods)
+    if len(edges) < 2:
+        raise ValueError("нет двух фронтов: импульсы отсутствуют")
+    period_us = edges[1] - edges[0]
+    high_us = sum(samples[: period_us])
     return {
-        "period_mc": period_mc,
-        "period_s": period_mc / mcu.mc_hz,
-        "high_mc": high_mc,
-        "high_s": high_mc / mcu.mc_hz,
-        "duty_pct": high_mc / period_mc * 100.0,
+        "t_us": period_us,
+        "t_on_us": high_us,
+        "f_meas_hz": 1_000_000.0 / period_us,
+        "d_meas_percent": high_us / period_us * 100.0,
     }
 
 
-def expected(config):
-    """Расчётные значения по формулам (3) и (4) методички."""
-    reload_value = (config["rcap2h"] << 8) | config["rcap2l"]
-    span = 65536 - reload_value
-    c = machine_cycle_hz(config["fosc_hz"])
-    period_s = span / c
-    duty = config["tmp_cnt"] / span
-    return {
-        "reload_dec": reload_value,
-        "reload_hex": "0x%04X" % reload_value,
-        "span_mc": span,
-        "period_s": period_s,
-        "high_s": config["tmp_cnt"] / c,
-        "duty_pct": duty * 100.0,
-    }
+# ---------------------------------------------------------------------------
+# Режим физического вывода PA1 (диагностика таблицы 9.48)
+# ---------------------------------------------------------------------------
+PIN_ALT_PUSH_PULL = "alternate_push_pull"
+PIN_INPUT_FLOATING = "input_floating"
 
 
-def run_experiment(config, n_rising=8):
-    mcu = MCU52(config["fosc_hz"], config["rcap2h"], config["rcap2l"],
-                config["tmp_cnt"])
-    mcu.init_from_main()
-    run_until_edges(mcu, 2 * n_rising + 2)
-    meas = measure(mcu, n_rising)
-    exp = expected(config)
-    return mcu, meas, exp
+def pin_waveform(top, compare, pin_mode, periods=3):
+    """Уровни на проводе PA1 для заданной конфигурации GPIOA->CRL.
+
+    alternate_push_pull: вывод управляется таймером — обычные импульсы.
+    input_floating: PA1 остаётся входом (MODE1 = 00, CNF1 = 00), канал
+    CH2 от провода отсоединён — фронтов нет, уровень на проводе не
+    определяется таймером (модель возвращает None на каждом отсчёте).
+    """
+    if pin_mode == PIN_ALT_PUSH_PULL:
+        return run_waveform(top, compare, periods)
+    total = (top + 1) * periods
+    return [None] * total, []
 
 
-def export_waveform_csv(mcu, path, t_max_s):
-    """Сохранить осциллограмму P1.0 (ступенчатая форма) в CSV."""
-    with open(path, "w", newline="", encoding="utf-8") as fh:
-        writer = csv.writer(fh)
-        writer.writerow(["t_s", "p1_0"])
-        level = 0
-        for t_mc, lvl in mcu.edges:
-            if t_mc / mcu.mc_hz > t_max_s:
-                break
-            writer.writerow(["%.9f" % (t_mc / mcu.mc_hz), level])
-            level = lvl
-            writer.writerow(["%.9f" % (t_mc / mcu.mc_hz), level])
-        writer.writerow(["%.9f" % t_max_s, level])
+def edges_count(waveform):
+    """Число фронтов 0->1 на диаграмме (None-уровни фронтов не дают).
 
-
-def main():
-    base = Path(__file__).resolve().parent.parent
-    out = base / "out"
-    out.mkdir(exist_ok=True)
-
-    results = []
-    for config in (EXAMPLE, VARIANT4):
-        mcu, meas, exp = run_experiment(config)
-        row = {
-            "name": config["name"],
-            "title": config["title"],
-            "fosc_hz": config["fosc_hz"],
-            "rcap2h": "0x%02X" % config["rcap2h"],
-            "rcap2l": "0x%02X" % config["rcap2l"],
-            "tmp_cnt": config["tmp_cnt"],
-            "expected": exp,
-            "measured": meas,
-            "period_deviation_pct": (
-                (meas["period_s"] - exp["period_s"]) / exp["period_s"] * 100.0
-            ),
-            "duty_deviation_pct": (
-                (meas["duty_pct"] - exp["duty_pct"]) / exp["duty_pct"] * 100.0
-            ),
-        }
-        results.append(row)
-        export_waveform_csv(mcu, out / ("pwm_waveform_%s.csv" % config["name"]),
-                            meas["period_s"] * 3)
-
-    (out / "pwm_results.json").write_text(
-        json.dumps({"results": results}, indent=2, ensure_ascii=False),
-        encoding="utf-8",
+    Начальное состояние «высокий» считается фронтом при t = 0 —
+    так же, как в run_waveform.
+    """
+    samples, _ = waveform if isinstance(waveform, tuple) else (waveform, [])
+    count = 1 if samples and samples[0] == 1 else 0
+    count += sum(
+        1
+        for i in range(1, len(samples))
+        if samples[i - 1] == 0 and samples[i] == 1
     )
-    for row in results:
-        print("%s: T расч %.4f мс, T изм %.4f мс, Q расч %.2f %%, "
-              "Q изм %.2f %%" % (
-                  row["name"], row["expected"]["period_s"] * 1e3,
-                  row["measured"]["period_s"] * 1e3,
-                  row["expected"]["duty_pct"], row["measured"]["duty_pct"]))
+    return count
 
 
-if __name__ == "__main__":
-    main()
+# ---------------------------------------------------------------------------
+# Сценарии работы (источники данных для отчёта и out/*.csv|json)
+# ---------------------------------------------------------------------------
+def scenario_general():
+    """Общая часть: 1 кГц при 25, 50 и 75 % (таблица 9.46)."""
+    rows = []
+    for duty in G_DUTY_PERCENTS:
+        regs = calc_registers(G_FPWM_HZ, duty)
+        meas = measure(regs["top"], regs["compare"])
+        rows.append({
+            "d_set_percent": duty,
+            "top": regs["top"],
+            "compare": regs["compare"],
+            **meas,
+            "match": (round(meas["f_meas_hz"]) == G_FPWM_HZ
+                      and round(meas["d_meas_percent"]) == duty),
+        })
+    return rows
+
+
+def scenario_variant4():
+    """Индивидуальная часть: вариант 4, D1 -> D2 (таблица 9.47).
+
+    Переход выполняется как в методичке: изменяется только COMPARE,
+    частота, PSC и TOP остаются прежними.
+    """
+    rows = []
+    for name, duty in (("D1", V_D1_PERCENT), ("D2", V_D2_PERCENT)):
+        regs = calc_registers(V_FPWM_HZ, duty)
+        meas = measure(regs["top"], regs["compare"])
+        f_err = abs(meas["f_meas_hz"] - V_FPWM_HZ) / V_FPWM_HZ * 100.0
+        d_err = abs(meas["d_meas_percent"] - regs["d_calc_percent"])
+        rows.append({
+            "mode": name,
+            "f_set_hz": V_FPWM_HZ,
+            "d_set_percent": duty,
+            "top": regs["top"],
+            "compare": regs["compare"],
+            "d_calc_percent": regs["d_calc_percent"],
+            **meas,
+            "f_err_percent": f_err,
+            "d_err_pp": d_err,
+        })
+    return rows
+
+
+def scenario_diagnostic():
+    """Диагностическая часть: PA1 остаётся входом (таблица 9.48).
+
+    До изменения — исправный D2; после — на проводе нет фронтов;
+    после восстановления CRL — режим D2 подтверждается повторно.
+    """
+    regs = calc_registers(V_FPWM_HZ, V_D2_PERCENT)
+    good = run_waveform(regs["top"], regs["compare"], periods=3)
+    broken = pin_waveform(regs["top"], regs["compare"], PIN_INPUT_FLOATING,
+                          periods=3)
+    fixed = run_waveform(regs["top"], regs["compare"], periods=3)
+    return {
+        "top": regs["top"],
+        "compare": regs["compare"],
+        "d2_edges_before": edges_count(good),
+        "d2_edges_broken": edges_count(broken),
+        "d2_edges_after_fix": edges_count(fixed),
+    }
+
+
+def results_json():
+    """Полный протокол модели для out/pwm_results.json."""
+    general = scenario_general()
+    variant = scenario_variant4()
+    diag = scenario_diagnostic()
+    return {
+        "platform": "STM32F103C8",
+        "timer": "TIM2",
+        "channel": "CH2",
+        "pin": "PA1",
+        "params": {
+            "tim2clk_hz": TIM2CLK_HZ,
+            "psc": PSC,
+            "fcnt_hz": FCNT_HZ,
+            "tick_us": TICK_US,
+            "variant": VARIANT_NUMBER,
+        },
+        "general": general,
+        "variant4": variant,
+        "diagnostic": diag,
+    }

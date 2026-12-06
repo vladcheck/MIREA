@@ -1,84 +1,100 @@
 /*====================================================================
  * Практическая работа № 15-16 «Исследование широтно-импульсной
- * модуляции, реализованной микроконтроллером МК-52»,
- * ИНДИВИДУАЛЬНЫЙ ВАРИАНТ 4 (таблица 19 методички):
- *   период следования импульсов T = 0,06 с;
- *   скважность Q = 75 %;
- *   тактовая частота кварца Fosc = 13 МГц.
+ * модуляции» (учебная работа № 8 методички).
+ * Платформа STM32F103C8, аппаратный ШИМ: таймер TIM2, канал CH2,
+ * физический вывод PA1. ИНДИВИДУАЛЬНЫЙ ВАРИАНТ 4 (таблица 9.49):
+ *   fPWM = 250 Гц, D1 = 25 %, D2 = 75 %;
+ *   диагностическое изменение — «оставить физический вывод входом».
  *
- * Структура программы совпадает с учебным примером (режим
- * автоперезагрузки таймера Т/С2, ШИМ на выводе P1.0), меняются
- * только расчётные константы.
+ * РАСЧЁТ (по п. 3 методички):
+ *   NPER = 1 000 000 / fPWM = 1 000 000 / 250 = 4000 отсчётов;
+ *   TOP = NPER - 1 = 3999 (регистр TIM2->ARR);
+ *   D1: NCOMPARE* = 4000 * 25 / 100 = 1000 -> COMPARE = 1000,
+ *       Dрасч = 1000 / 4000 * 100 = 25.00 %;
+ *   D2: NCOMPARE* = 4000 * 75 / 100 = 3000 -> COMPARE = 3000,
+ *       Dрасч = 3000 / 4000 * 100 = 75.00 %;
+ *   переход D1 -> D2 изменяет ТОЛЬКО PWM_DUTY_PERCENT (25U -> 75U);
+ *   частота, предделитель PSC = 7 и TOP = 3999 не меняются.
  *
- * Расчёт по формулам (3) и (4) методички:
- *   C = Fosc/12 = 13 000 000/12 = 1 083 333,33 Гц;
- *   R = 65536 - C*T = 65536 - 1 083 333,33*0,06 = 65536 - 65 000
- *     = 536 = 0x0218;
- *   RCAP2H = 0x02, RCAP2L = 0x18;
- *   период таймера T = (65536 - 536)/C = 65 000/1 083 333,33
- *     = 0,0600 с;
- *   tmpCnt = Q*(65536 - R) = 0,75*65 000 = 48 750 = 0xBE6E;
- *   длительность высокого уровня
- *     t = tmpCnt/C = 48 750/1 083 333,33 = 0,0450 с;
- *   контроль: Q = t/T = 0,0450/0,0600 = 75 %.
- *
- * Сборка прошивки: pio run -e pr1516_variant4 (см. platformio.ini).
+ * Диагностическое изменение (проверка по таблице 9.48): вывод PA1
+ * остаётся входом — строка настройки GPIOA->CRL на альтернативный
+ * push-pull НЕ выполняется; на проводе нет импульсов. Восстановление:
+ * вернуть запись CRL (см. PWM_PIN_CONFIGURED), повторно проверить D2.
+ * В Собранном виде ниже настройка CRL включена (исправное состояние).
  *====================================================================*/
-#include <8052.h>
+#include "stm32f1xx.h"
+#include <stdint.h>
 
-#ifdef __SDCC
-#define T2_ISR __interrupt(5) __using(2)
-#define MAIN_RET void /* SDCC для MCS-51 допускает void main(void) */
-#else
-/* Заглушка для clang -fsyntax-only: без атрибутов прерывания. */
-#define T2_ISR
-#define MAIN_RET int
-#endif
+#define PWM_FREQUENCY_HZ  250UL /* частота варианта 4, Гц */
+#define PWM_DUTY_PERCENT  25U   /* D1 = 25 %; для D2 изменить на 75U */
 
-/* Расчётные константы варианта 4 (подробный вывод в шапке файла). */
-#define RCAP2H_VALUE 0x02   /* старший байт R = 536 = 0x0218 */
-#define RCAP2L_VALUE 0x18   /* младший байт R               */
-#define TMP_CNT      48750U /* Q*(65536 - R) = 0,75*65 000  */
+#define PWM_PIN_CONFIGURED 1U   /* 1 — исправно; 0 — диагностический
+                                 * случай (PA1 остаётся входом) */
 
-static volatile unsigned int cnt;    /* переменная цикла обработчика */
-static volatile unsigned int tmpCnt; /* переменная, определяющая скважность */
-
-/* Обработчик прерывания таймера 2: формирует один импульс ШИМ. */
-void t2_isr(void) T2_ISR
+/* Перевод тактирования на внутренний генератор HSI 8 МГц без PLL. */
+static void Clock_HSI8_Init(void)
 {
-    TF2 = 0;          /* очистка флага переполнения таймера 2 */
-    cnt = tmpCnt;     /* скважность задаётся переменной tmpCnt */
-    P1_0 = 1;         /* фронт импульса на выводе P1.0 */
-    while (cnt != 0) {
-        cnt--;
-    }
-    P1_0 = 0;         /* спад импульса на выводе P1.0 */
+    RCC->CR |= RCC_CR_HSION;
+    while ((RCC->CR & RCC_CR_HSIRDY) == 0U) { }
+    RCC->CFGR &= ~(RCC_CFGR_SW | RCC_CFGR_HPRE |
+                   RCC_CFGR_PPRE1 | RCC_CFGR_PPRE2);
+    RCC->CFGR |= RCC_CFGR_SW_HSI;
+    while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_HSI) { }
+    SystemCoreClockUpdate();
 }
 
-MAIN_RET main(void)
+/* Запись регистра сравнения по заданному заполнению в процентах.
+ * Вариант 4: counts = 4000, D = 25 % -> CCR2 = 1000, D = 75 % -> 3000. */
+static void TIM2_CH2_SetDuty(uint8_t percent)
 {
-    tmpCnt = TMP_CNT; /* скважность 75 % при T = 0,06 с */
+    uint32_t counts = (uint32_t)TIM2->ARR + 1UL;
+    if (percent < 1U) percent = 1U;
+    if (percent > 99U) percent = 99U;
+    TIM2->CCR2 = (counts * percent + 50UL) / 100UL;
+}
 
-    P1_0 = 0;         /* исходный низкий уровень на P1.0 */
-    /* Регистр перезагрузки таймера 2: R = 0x0218, период 0,06 с. */
-    RCAP2H = RCAP2H_VALUE;
-    RCAP2L = RCAP2L_VALUE;
-    TL2 = RCAP2L_VALUE; /* счётчик стартует из точки перезагрузки */
-    TH2 = RCAP2H_VALUE;
+/* Настройка TIM2 CH2 в PWM mode 1: fCNT = 1 МГц, TOP = 3999
+ * (период 4000 отсчётов = 4 мс = 250 Гц). */
+static void TIM2_CH2_PWM_Init(uint32_t frequency_hz,
+                              uint8_t duty_percent)
+{
+    uint32_t counts;
+    if (frequency_hz == 0UL) frequency_hz = 1UL;
+    counts = 1000000UL / frequency_hz;
 
-    /* Режим таймера 2: 16-разрядный таймер с автоперезагрузкой. */
-    CP_RL2 = 0;       /* автоперезагрузка, не захват */
-    C_T2 = 0;         /* интервальный таймер, не счётчик */
-    RCLK = 0;         /* синхронизация UART не используется */
-    TCLK = 0;
-    EXEN2 = 0;        /* перепады на T2EX игнорируются */
+    RCC->APB2ENR |= RCC_APB2ENR_IOPAEN;
+    RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
+    RCC->APB1RSTR |= RCC_APB1RSTR_TIM2RST;
+    RCC->APB1RSTR &= ~RCC_APB1RSTR_TIM2RST;
 
-    ET2 = 1;          /* разрешение прерывания от Т/С2 (IE.5) */
-    EA = 1;           /* глобальное разрешение прерываний */
+#if PWM_PIN_CONFIGURED
+    /* Исправное состояние: PA1 — альтернативный push-pull 2 МГц. */
+    GPIOA->CRL &= ~(GPIO_CRL_MODE1 | GPIO_CRL_CNF1);
+    GPIOA->CRL |= GPIO_CRL_MODE1_1 | GPIO_CRL_CNF1_1;
+#else
+    /* Диагностическое изменение варианта 4: вывод PA1 остаётся входом
+     * (MODE1 = 00, CNF1 = 00 — плавающий вход); таймер считает, но на
+     * проводе импульсов нет (таблица 9.48: «на выводе постоянный
+     * уровень»). */
+#endif
 
-    TR2 = 1;          /* запуск таймера 2 */
+    TIM2->CR1 = 0U;
+    TIM2->PSC = 7U;                    /* 8 МГц / 8 = 1 МГц. */
+    TIM2->ARR = counts - 1UL;          /* TOP = 3999. */
+    TIM2->CCMR1 = TIM_CCMR1_OC2M_2 | TIM_CCMR1_OC2M_1 |
+                  TIM_CCMR1_OC2PE;     /* PWM mode 1, preload. */
+    TIM2->CCER = TIM_CCER_CC2E;
+    TIM2->CR1 = TIM_CR1_ARPE;
+    TIM2_CH2_SetDuty(duty_percent);
+    TIM2->CNT = 0U;
+    TIM2->EGR = TIM_EGR_UG;
+    TIM2->SR = 0U;
+    TIM2->CR1 |= TIM_CR1_CEN;
+}
 
-    while (1) {
-        /* основной цикл пуст: вся работа в обработчике прерывания */
-    }
+int main(void)
+{
+    Clock_HSI8_Init();
+    TIM2_CH2_PWM_Init(PWM_FREQUENCY_HZ, PWM_DUTY_PERCENT);
+    while (1) { }
 }

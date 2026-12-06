@@ -1,26 +1,20 @@
-# Происхождение символов схемы pr15-16.kicad_sch
+# Символы схемы ПР 15-16
 
-## Пользовательский символ (обязателен по ТЗ ЛР8)
+Глобальная таблица библиотек KiCad на машине не настроена, поэтому
+`pr15-16.kicad_sch` несёт встроенные копии определений (`lib_symbols`),
+вырезанные из штатных библиотек KiCad 10 (`/Applications/KiCad/
+KiCad.app/Contents/SharedSupport/symbols/`), как в пр7-8 и пр11-12.
 
-| Символ | Обозначение | Происхождение |
+| Символ | Библиотека | Назначение на схеме |
 |---|---|---|
-| `PEPiS:MK52` | U1 (МК-52) | **Пользовательский**, описан в генераторе `tools/make_sch.py` (функция `mk52_symbol`), корпус DIP-40, 40 выводов. В системных библиотеках KiCad символа МК-52 (советский учебный МК на базе Intel 8052) **не существует**, поэтому по методичке ЛР8 требуется собственный символ. Определение встроено в файл схемы (lib_symbols), отдельная библиотека `.kicad_sym` не используется (предупреждение ERC `lib_symbol_issues` о библиотеке PEPiS — следствие этого, некритично). |
+| `STM32F103C8Tx` | MCU_ST_STM32F1 | U1: МК, ШИМ TIM2 CH2 на PA1 (вывод 11) |
+| `STM32F103C_8-B_Tx` | MCU_ST_STM32F1 | родитель для раскрытия `extends` (в файл не пишется) |
+| `R` | Device | R1 = 330 Ом — токоограничивающий резистор светодиода |
+| `LED` | Device | LED1 — индикаторный светодиод (вертикальный, rot 90) |
+| `Conn_01x02` | Connector_Generic | J1 — точка подключения Logic Analyzer / Oscilloscope |
+| `PWR_FLAG` | power | PWR1 (шина 3V3), PWR2 (GND у J1.2) — для ERC |
 
-## Встроенные копии системных символов KiCad 10
-
-Извлечены из системных библиотек KiCad
-(`/Applications/KiCad/KiCad.app/Contents/SharedSupport/symbols`) и встроены
-в `lib_symbols` файла схемы (файл схемы остаётся самодостаточным):
-
-| Символ | Библиотека | Экземпляры |
-|---|---|---|
-| `Device:Crystal` | Device.kicad_sym | Y1 (кварц 11,0592 МГц) |
-| `Device:C` | Device.kicad_sym | C1, C2 (22 пФ), C3 (10 мкФ) |
-| `Device:R` | Device.kicad_sym | R1, R2 (10 кОм) |
-| `Switch:SW_Push` | Switch.kicad_sym | SW1 (RESET) |
-| `Connector_Generic:Conn_01x02` | Connector_Generic.kicad_sym | J1 (пробник осциллографа) |
-| `power:+5V` | power.kicad_sym | PWR1–PWR4 |
-| `power:GND` | power.kicad_sym | GND1–GND5 |
-| `power:PWR_FLAG` | power.kicad_sym | PWR5 (+5V), PWR6 (GND) |
-
-Все координаты — в миллиметрах, на сетке 1,27 мм.
+Генератор: `tools/gen_schematic.py` (правит только он, не файл `.kicad_sch`).
+Проверки: `kicad-cli sch erc` (0 нарушений, отчёт `kicad/tmp/pr1516-erc.rpt`),
+нетлист `kicad/tmp/pr1516.net`: PA1 = U1.11 + J1.1 + R1.1,
+R1.2 = LED1.A, LED1.K = GND = J1.2 + VSS/VSSA.
