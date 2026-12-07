@@ -51,6 +51,10 @@ coverage/
 # Session-local agent artifacts
 **/.omp/*
 !/.omp/mcp.json
+# the devops ПР playbook skill is course infrastructure: tracked
+!/.omp/skills/
+.omp/skills/*
+!/.omp/skills/devops-5c-prs/
 .omo
 .cursor
 
