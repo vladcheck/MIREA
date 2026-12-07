@@ -5,12 +5,16 @@ Usage:
   python3 shot.py --do-script '<command>' --name <image-name-without-extension> --out <absolute-output-dir>
   python3 shot.py --window-id <id> --name <image-name-without-extension> --out <absolute-output-dir>
 
-Preferred: --do-script runs the command in a new Terminal window via `do script`,
-parses the window id from AppleScript's RETURN value ("tab 1 of window id NNNN"),
-and captures THAT window. Do NOT resolve the id with `get id of front window`:
+Preferred: --do-script runs the command in the session Terminal window via `do script`
+(the SAME window is reused across calls — commands queue sequentially in it; the
+window id is resolved from the do-script return value on first use and persisted).
+Do NOT resolve the id with `get id of front window`:
 Terminal does not reliably bring the new window to front, so the front window is
 often the caller's own shell and the capture shows the wrong content (hit
 2026-12-07). --window-id remains for capturing a window you already know.
+--new-window forces a fresh session window; --close-session closes it at the end
+of work. For UI chains whose own screencapture writes the output, pass
+--no-capture.
 
 Every run logs the target window's title before capture; verify the title and the
 PNG content before filing the figure. Writes <out>/<name>.png via
@@ -20,6 +24,7 @@ next, not just what broke.
 """
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -45,6 +50,36 @@ def osascript(source: str) -> str:
 def apple_str(s: str) -> str:
     """Escape a Python string as an AppleScript string literal."""
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+SESSION_FILE = Path(os.environ.get("TMPDIR", "/tmp")) / "shot.py.session-window"
+
+
+def session_window() -> "str | None":
+    """Return the saved session window id if that window still exists."""
+    try:
+        wid = SESSION_FILE.read_text().strip()
+    except OSError:
+        return None
+    if not wid.isdigit():
+        return None
+    r = subprocess.run(
+        ["osascript", "-e", f'tell application "Terminal" to exists window id {wid}'],
+        capture_output=True,
+        text=True,
+    )
+    return wid if (r.stdout or "").strip().lower() == "true" else None
+
+
+def save_session_window(wid: str) -> None:
+    SESSION_FILE.write_text(wid)
+
+
+def clear_session_window() -> None:
+    try:
+        SESSION_FILE.unlink()
+    except OSError:
+        pass
 
 
 def window_title(wid: str) -> str:
@@ -73,6 +108,27 @@ def main() -> None:
         "Terminal often leaves the new window behind the caller's own, and you capture the wrong one (hit 2026-12-07)",
     )
     p.add_argument(
+        "--no-capture",
+        dest="no_capture",
+        action="store_true",
+        help="with --do-script: launch the command chain but do NOT capture the Terminal window — "
+        "for driving UI chains (Zen region recipe) where the chain's own screencapture writes the output file. "
+        "Without it shot.py always captures the spawned Terminal window into <out>/<name>.png and will race "
+        "an inner screencapture writing the same path (double-writer, hit 2026-12-07)",
+    )
+    p.add_argument(
+        "--new-window",
+        dest="new_window",
+        action="store_true",
+        help="with --do-script: force a fresh Terminal window instead of reusing the session window",
+    )
+    p.add_argument(
+        "--close-session",
+        dest="close_session",
+        action="store_true",
+        help="close the reused session window, clear the saved id and exit",
+    )
+    p.add_argument(
         "--settle",
         dest="settle",
         type=float,
@@ -83,6 +139,16 @@ def main() -> None:
     p.add_argument("--name", dest="name", help="image name WITHOUT extension, e.g. 05-ufw-status")
     p.add_argument("--out", dest="out", help="ABSOLUTE output directory; file becomes <out>/<name>.png")
     a = p.parse_args()
+
+    if a.close_session:
+        wid = session_window()
+        if wid:
+            osascript(f'tell application "Terminal" to close window id {wid}')
+            print(f"shot.py: [close-session] closed session window {wid}")
+        else:
+            print("shot.py: [close-session] no live session window")
+        clear_session_window()
+        return
 
     if not (a.do_script or a.window_id) or not a.name or not a.out:
         fail(
@@ -95,20 +161,31 @@ def main() -> None:
 
     if a.do_script and a.window_id:
         fail("--do-script and --window-id are mutually exclusive; pass exactly one target.", 2)
+    if a.no_capture and not a.do_script:
+        fail("--no-capture is only meaningful together with --do-script.", 2)
 
     if a.do_script:
-        returned = osascript(f'tell application "Terminal" to do script {apple_str(a.do_script)}')
-        m = re.search(r"window id (\d+)", returned)
-        if not m:
-            fail(
-                f"could not find a window id in the do-script return: {returned!r}. "
-                "Run the command yourself in Terminal, then pass an explicit --window-id.",
-                3,
-            )
-        wid = m.group(1)
+        wid = None if a.new_window else session_window()
+        if wid:
+            osascript(f'tell application "Terminal" to do script {apple_str(a.do_script)} in window id {wid}')
+        else:
+            returned = osascript(f'tell application "Terminal" to do script {apple_str(a.do_script)}')
+            m = re.search(r"window id (\d+)", returned)
+            if not m:
+                fail(
+                    f"could not find a window id in the do-script return: {returned!r}. "
+                    "Run the command yourself in Terminal, then pass an explicit --window-id.",
+                    3,
+                )
+            wid = m.group(1)
+            save_session_window(wid)
         # Terminal needs a moment to spawn the shell and echo the command; capture
         # too early and the window is blank (hit 2026-12-07). --settle controls it.
         time.sleep(max(0.0, a.settle))
+        if a.no_capture:
+            print(f"shot.py: [no-capture] chain launched in window {wid}; shot.py did not capture — "
+                  "the chain's own screencapture owns the output file.")
+            return
     else:
         wid = (a.window_id or "").strip()
         if not wid.isdigit() or int(wid) <= 0:
